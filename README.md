@@ -1,95 +1,152 @@
-# pedidos360-frontend
+# Pedidos360 · Frontend
 
-Frontend de Pedidos360 en **React + Vite**, con login via **MSAL** (Azure AD,
-multi-tenant + cuentas personales de Microsoft, flujo Authorization Code con
-PKCE).
+Tienda en línea de Pedidos360. SPA en **React + Vite** con login corporativo **Azure AD (MSAL, flujo Authorization Code + PKCE)** y login alternativo con **AWS Cognito (Hosted UI)**. Todo el tráfico hacia el backend pasa por el **AWS API Gateway** adjuntando el JWT.
 
-## Flujo de la app
+## Funciones
 
-1. **Catálogo público** (`/`): cualquiera puede verlo, sin loguearse — usa
-   la ruta `/publico/productos` del API Gateway, que no exige token.
-2. **Agregar al carrito**: al hacer clic, si no hay sesión, se dispara el
-   login (popup de Microsoft) automáticamente. Una vez logueado, el item se
-   agrega normalmente.
-3. **`/carrito`** y **`/pedidos`**: páginas protegidas — si entras sin sesión,
-   se dispara el login antes de mostrar el contenido.
+| Módulo | Qué hace |
+|---|---|
+| Catálogo (`/`) | Lista pública de productos, sin necesidad de sesión. Registra la vista de cada producto. |
+| Carrito (`/carrito`) | Agregar/quitar productos, ver total y pagar con Webpay. |
+| Resultado de pago (`/pago/resultado`) | Muestra si el pago fue aprobado o rechazado y vacía el carrito si fue aprobado. |
+| Mis pedidos (`/pedidos`) | Historial de pedidos del usuario autenticado. |
+| Panel Admin (`/admin`) | CRUD de productos y listado de todos los pedidos. Solo rol **Admin**. |
+| Dashboard (`/dashboard`) | Métricas en tiempo real vía WebSocket (vistas, agregados, compras, conversión, top 5). Solo rol **Admin**. |
+| Recomendaciones | Productos sugeridos según el comportamiento de los usuarios (analytics-ms). |
 
 ## Stack
 
-- React 18 + Vite
-- React Router (navegación)
-- `@azure/msal-browser` + `@azure/msal-react` (autenticación)
-- Axios (llamadas HTTP)
-- Nginx (para servir el build en producción/Docker)
+React 18 · Vite · React Router · `@azure/msal-browser` + `@azure/msal-react` · Nginx (contenedor) · Docker.
 
-## Variables de entorno
+## Estructura
 
-Copia `.env.example` a `.env` y completa:
+```
+src/
+├── api/            apiClient.js, productosApi.js, carritoApi.js, pedidosApi.js, pagosApi.js
+├── components/     Navbar.jsx, ProductCard.jsx, LoginModal.jsx
+├── context/        AuthContext.jsx, CartContext.jsx, ToastContext.jsx
+├── hooks/          useAccessToken.js, useIsAdmin.js
+├── pages/          Catalog, Cart, PagoResultado, Orders, Admin, Dashboard
+├── utils/          jwt.js
+└── authConfig.js   configuración MSAL
+```
+
+## Guía de uso
+
+### 1. Navegar el catálogo (sin iniciar sesión)
+Al abrir la tienda se ve el catálogo con nombre, descripción, precio y stock disponible.
+
+![Catálogo](docs/img/01-catalogo.png)
+
+### 2. Iniciar sesión
+Pulsa **Iniciar sesión** y elige el proveedor:
+- **Microsoft (Azure AD)**: abre el login de Microsoft y vuelve a la tienda con tu sesión.
+- **Cognito**: abre el Hosted UI; puedes crear cuenta con tu correo o entrar con una existente.
+
+![Selector de login](docs/img/02-login-modal.png)
+
+
+Una vez dentro, el menú muestra tu nombre y la opción de cerrar sesión.
+
+![Sesión iniciada](docs/img/03-sesion-iniciada.png)
+
+### 3. Agregar productos al carrito
+Con la sesión activa, usa **Agregar al carrito** en cada tarjeta. Aparece una notificación y el contador del carrito se actualiza.
+
+![Agregar al carrito](docs/img/04-agregar-carrito.png)
+
+### 4. Revisar el carrito
+En `/carrito` puedes ver los ítems, quitar productos y ver el total.
+
+![Carrito](docs/img/05-carrito.png)
+
+### 5. Pagar con Webpay
+Pulsa **Pagar**. Te redirige a Webpay (ambiente de integración de Transbank). Datos de prueba:
+
+| Dato | Valor |
+|---|---|
+| Tarjeta VISA (aprobada) | `4051 8856 0044 6623` |
+| CVV | `123` |
+| Fecha | cualquiera futura |
+| Tarjeta MASTERCARD (rechazada) | `5186 0595 5959 0568` |
+| Autenticación bancaria | RUT `11.111.111-1` · clave `123` |
+
+![Webpay](docs/img/06-webpay.png)
+
+### 6. Resultado del pago
+Al volver, `/pago/resultado` indica **aprobado** o **rechazado**. Si fue aprobado, el pedido se crea automáticamente y el carrito queda vacío.
+
+![Pago aprobado](docs/img/07-pago-aprobado.png)
+
+### 7. Mis pedidos
+En **Mis pedidos** aparece el pedido recién creado con su detalle y total.
+
+![Mis pedidos](docs/img/08-mis-pedidos.png)
+
+### 8. Antifraude
+Si se realizan más de 3 intentos de pago en 10 segundos, el cliente se bloquea 30 minutos y la tienda muestra el mensaje *"Demasiados intentos de pago detectados…"* (HTTP 429).
+
+![Bloqueo antifraude](docs/img/09-antifraude.png)
+
+### 9. Panel Admin (solo rol Admin)
+En `/admin`: crear, editar y eliminar productos, y ver todos los pedidos de todos los usuarios.
+
+![Panel admin](docs/img/10-admin.png)
+
+### 10. Dashboard en tiempo real (solo rol Admin)
+En `/dashboard` se ven KPIs (vistas, agregados, compras, conversión), top 5 de productos y un feed de eventos que se actualizan solos mediante WebSocket, sin recargar.
+
+![Dashboard](docs/img/11-dashboard.png)
+
+> El rol Admin viene de Azure (App Role `Admin`) o de Cognito (grupo `Admin`). La visibilidad en la UI es solo cosmética; la seguridad real la aplican el API Gateway y los microservicios.
+
+## Variables de build (Vite)
+
+Se pasan como `--build-arg` al construir la imagen (se incrustan en el bundle, no son secretos).
 
 | Variable | Descripción |
 |---|---|
-| `VITE_AZURE_FRONTEND_CLIENT_ID` | Client ID de `Pedidos360-Frontend` |
-| `VITE_AZURE_API_CLIENT_ID` | Client ID de `Pedidos360-API` |
-| `VITE_API_BASE_URL` | URL del API Gateway (invoke URL) |
+| `VITE_AZURE_FRONTEND_CLIENT_ID` | Client ID de la app SPA en Azure |
+| `VITE_AZURE_API_CLIENT_ID` | Client ID de la app API (para el scope) |
+| `VITE_API_BASE_URL` | URL del API Gateway con stage, p. ej. `https://<api-id>.execute-api.us-east-1.amazonaws.com/desarrollo` |
+| `VITE_REDIRECT_URI` | URL de retorno del login (termina en `/`) |
+| `VITE_BASE_PATH` | Path base (`/desarrollo`) |
+| `VITE_COGNITO_DOMAIN` | Dominio del Hosted UI de Cognito |
+| `VITE_COGNITO_CLIENT_ID` | App Client de Cognito |
+| `VITE_WS_URL` | (opcional) URL del WebSocket del dashboard |
 
-> ⚠️ **Importante:** Vite incorpora las variables `VITE_*` al bundle en
-> **tiempo de build**, no en tiempo de ejecución. Si cambias el `.env`
-> después de compilar, necesitas volver a correr `npm run build` (o
-> reconstruir la imagen Docker) para que el cambio tenga efecto — a
-> diferencia de los microservicios backend, donde las variables de entorno
-> se leen al arrancar el contenedor.
-
-### Sobre qué API Gateway usar
-
-Si usas `pedidos360-api-produccion` (solo rutas públicas + `{proxy+}`),
-`GET /api/carrito` y `GET /api/pedidos` **exactos** (sin nada después) no
-resuelven ahí, porque `{proxy+}` exige al menos un segmento adicional en la
-URL. Usa `pedidos360-api-desarrollo` (que tiene el set completo de rutas)
-mientras no se agreguen también las rutas "exactas" al ambiente de
-producción.
-
-## Ejecución local (sin Docker)
+## Ejecución local
 
 ```bash
 npm install
+cp .env.example .env     # completar variables
 npm run dev
 ```
 
-Abre `http://localhost:4200`.
-
-## Build y ejecución con Docker
+## Docker (producción)
 
 ```bash
-docker build \
-  --build-arg VITE_AZURE_FRONTEND_CLIENT_ID=f9b0d953-5e2c-4df9-8407-aa76b7a1d74f \
-  --build-arg VITE_AZURE_API_CLIENT_ID=11ca102e-9f51-438c-94d6-5c0bf54920b7 \
-  --build-arg VITE_API_BASE_URL=https://uddk9wm4r7.execute-api.us-east-1.amazonaws.com \
-  -t pedidos360/frontend .
+GW=https://<api-id>.execute-api.us-east-1.amazonaws.com
 
-docker run -d --restart unless-stopped --name frontend -p 80:80 pedidos360/frontend
+docker build -t pedidos360-frontend \
+  --build-arg VITE_AZURE_FRONTEND_CLIENT_ID=<client-id-frontend> \
+  --build-arg VITE_AZURE_API_CLIENT_ID=<client-id-api> \
+  --build-arg VITE_API_BASE_URL=$GW/desarrollo \
+  --build-arg VITE_REDIRECT_URI=$GW/desarrollo/ \
+  --build-arg VITE_BASE_PATH=/desarrollo \
+  --build-arg VITE_COGNITO_DOMAIN=<dominio-cognito> \
+  --build-arg VITE_COGNITO_CLIENT_ID=<client-id-cognito> .
+
+docker rm -f frontend
+docker run -d --name frontend --restart unless-stopped -p 80:80 pedidos360-frontend
 ```
 
-## Configuración pendiente en Azure
+El contenedor sirve el build con Nginx en el puerto 80. El API Gateway publica el frontend en `/desarrollo/`.
 
-En el App Registration `Pedidos360-Frontend`, agrega la Redirect URI real de
-donde termine viviendo el frontend (además de `http://localhost:4200` para
-desarrollo), como **Single-page application (SPA)**:
+## Requisitos en Azure / Cognito
 
-```
-http://<IP-PUBLICA-DE-pedidos360-frontend>
-```
+- Azure: redirect URI tipo **SPA** igual a `VITE_REDIRECT_URI`; scope `Carrito.ReadWrite` y rol `Admin` en la app API.
+- Cognito: callback y logout URL igual a `VITE_REDIRECT_URI`; grupo `Admin` para administradores.
 
-Sin este paso, el login va a fallar con el mismo error de `redirect_uri`
-que vimos antes con Postman.
-
-## Notas de arquitectura
-
-- El carrito y los pedidos viven 100% en el backend — este frontend no
-  guarda ningún estado de carrito en `localStorage` ni similar, siempre
-  consulta a `carrito-ms`/`pedidos-ms` directamente.
-- `useAccessToken` centraliza la lógica de "intenta renovar el token en
-  silencio, si no se puede, pide login" — todas las páginas protegidas lo
-  usan igual, sin duplicar esa lógica.
-- El checkout no borra el carrito automáticamente en el backend (no hay un
-  endpoint para eso), así que el frontend borra cada item manualmente
-  después de crear el pedido.
+## Documentación relacionada
+Repositorios del sistema: productos-ms, carrito-ms, pedidos-ms, pago-ms, analytics-ms, facturacion-ms, notifications-ms, db-ms y lambda-authorizer.
